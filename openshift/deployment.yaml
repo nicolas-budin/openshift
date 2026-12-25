@@ -18,3 +18,14 @@ spec:
           image: image-registry.openshift-image-registry.svc:5000/demo-api/demo-api:latest
           ports:
             - containerPort: 8080   # Tomcat
+          readinessProbe:                       # « peut-il recevoir du trafic ? » échec → retiré du Service
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            periodSeconds: 5                    # vérifie toutes les 5 s
+          livenessProbe:                        # « est-il encore vivant ? » échec → conteneur redémarré
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 30             # laisse 30 s à Spring pour démarrer
+            periodSeconds: 10
