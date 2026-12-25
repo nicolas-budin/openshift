@@ -1,0 +1,3 @@
+# N'envoie que le jar au build de l'image (docker build, oc start-build, buildah)
+*
+!target/app.jar
