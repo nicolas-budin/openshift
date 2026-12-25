@@ -1,0 +1,9 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: demo-api
+spec:
+  # Pas de "host" : OpenShift génère demo-api-demo-api.apps-crc.testing
+  to:
+    kind: Service
+    name: demo-api           # la Route envoie vers le Service

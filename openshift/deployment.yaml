@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo-api          # le Deployment gère les pods qui ont ce label...
+  template:
+    metadata:
+      labels:
+        app: demo-api        # ...et le pose sur les pods qu'il crée
+    spec:
+      containers:
+        - name: demo-api
+          # <registre interne>/<namespace>/<image>:<tag>, construite par oc start-build
+          image: image-registry.openshift-image-registry.svc:5000/demo-api/demo-api:latest
+          ports:
+            - containerPort: 8080   # Tomcat
