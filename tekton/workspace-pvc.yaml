@@ -1,0 +1,11 @@
+# Disque partagé entre les tâches du pipeline (workspace "source").
+# Créé une seule fois : il survit aux runs.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pipeline-source
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

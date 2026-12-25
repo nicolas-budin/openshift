@@ -1,0 +1,42 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: demo-api
+spec:
+  params:
+    - name: git-url
+      type: string
+      default: https://github.com/nicolas-budin/openshift.git
+    - name: git-revision
+      type: string
+      default: main
+  workspaces:
+    - name: source               # le dossier partagé, fourni par le PipelineRun
+  tasks:
+    - name: fetch-source
+      taskRef:                   # une Task toute faite, fournie par l'opérateur
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: git-clone }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - { name: URL, value: $(params.git-url) }
+        - { name: REVISION, value: $(params.git-revision) }
+      workspaces:
+        - { name: output, workspace: source }   # git-clone écrit dans "output"
+
+    - name: list-files
+      runAfter: [fetch-source]   # attend la fin du clone
+      workspaces:
+        - { name: source, workspace: source }
+      taskSpec:                  # une Task écrite directement ici
+        workspaces:
+          - name: source
+        steps:
+          - name: ls
+            image: registry.access.redhat.com/ubi9/ubi-minimal
+            workingDir: $(workspaces.source.path)
+            script: |
+              echo "Commit : $(tasks.fetch-source.results.COMMIT)"
+              ls -la

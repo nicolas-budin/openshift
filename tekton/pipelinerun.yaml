@@ -1,0 +1,15 @@
+# Une exécution du pipeline. À lancer avec "oc create" (pas "oc apply") :
+# generateName donne un nom unique à chaque run.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: demo-api-
+spec:
+  pipelineRef:
+    name: demo-api
+  taskRunTemplate:
+    serviceAccountName: pipeline
+  workspaces:
+    - name: source
+      persistentVolumeClaim:
+        claimName: pipeline-source
