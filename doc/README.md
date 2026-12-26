@@ -14,6 +14,7 @@ Petite API REST Spring Boot, déployée sur OpenShift Local (CRC). Elle sert à 
 - [Comprendre BuildConfig, Build et ImageStream](#comprendre-buildconfig-build-et-imagestream)
 - [Comprendre les Deployments et les ReplicaSets](#comprendre-les-deployments-et-les-replicasets)
 - [Les sondes](#les-sondes)
+- [Le pipeline Tekton](#le-pipeline-tekton)
 - [Comprendre le stockage : PVC, StorageClass et PV](#comprendre-le-stockage--pvc-storageclass-et-pv)
 - [Commandes utiles](#commandes-utiles)
 
@@ -283,6 +284,76 @@ Il faut 3 échecs de suite pour qu'une sonde soit considérée en échec (`failu
 
 Avec une readiness, `oc rollout status` ne rend la main que lorsque l'app répond vraiment.
 
+## Le pipeline Tekton
+
+Le pipeline remplace les étapes manuelles : il récupère le code sur GitHub, lance les tests, construit l'image et la déploie. Un `git push` et un `oc create` suffisent pour mettre une modification en ligne.
+
+![Le pipeline enchaîne fetch-source, list-files, test, build-image et deploy ; les tâches partagent la PVC pipeline-source et se passent COMMIT et IMAGE_DIGEST](images/09-pipeline.svg)
+
+### Les fichiers
+
+| Fichier | Rôle |
+| --- | --- |
+| [`tekton/workspace-pvc.yaml`](../tekton/workspace-pvc.yaml) | le disque partagé entre les tâches, créé une seule fois |
+| [`tekton/pipeline.yaml`](../tekton/pipeline.yaml) | la recette : les 5 tâches et leur ordre |
+| [`tekton/pipelinerun.yaml`](../tekton/pipelinerun.yaml) | un lancement : branche la PVC et choisit le ServiceAccount `pipeline` |
+| [`scripts/verify.sh`](../scripts/verify.sh) | les tests, appelés par la tâche `test` ; se lance aussi en local |
+
+### Lancer un run
+
+La première fois, créer le disque et le pipeline :
+
+```bash
+oc apply -f tekton/workspace-pvc.yaml -f tekton/pipeline.yaml
+```
+
+Ensuite, à chaque modification du code :
+
+```bash
+git push                                  # le pipeline clone GitHub, pas ton Mac
+oc create -f tekton/pipelinerun.yaml      # create, pas apply : chaque run a un nom unique
+oc get pipelineruns -w
+```
+
+Refaire `oc apply -f tekton/pipeline.yaml` seulement quand le pipeline lui-même change.
+
+Depuis la console (**Pipelines** → **Start**), choisir **PersistentVolumeClaim** → `pipeline-source` pour le workspace. Le choix par défaut, **Empty Directory**, donne un dossier vide à chaque tâche : la tâche `test` ne trouve alors pas le code. **Actions** → **Rerun** sur un ancien run relance avec les mêmes réglages.
+
+### Les tâches
+
+| Tâche | Task utilisée | Ce qu'elle fait | Ce qu'elle laisse |
+| --- | --- | --- | --- |
+| `fetch-source` | `git-clone`, fournie par l'opérateur | vide `repo/`, puis y clone la branche `main` | le résultat `COMMIT` |
+| `list-files` | écrite dans le pipeline (`taskSpec`) | affiche le SHA, `pwd` et `ls` | — |
+| `test` | écrite dans le pipeline, image `eclipse-temurin:25-jdk` | `./scripts/verify.sh` : compile, teste, produit le jar | `repo/target/app.jar` sur la PVC |
+| `build-image` | `buildah`, fournie par l'opérateur | construit l'image avec le Dockerfile, la pousse en `demo-api:<COMMIT>` | le résultat `IMAGE_DIGEST` |
+| `deploy` | `openshift-client`, fournie par l'opérateur | `oc set image` par digest, puis `oc rollout status` | un nouveau ReplicaSet |
+
+Les Tasks fournies sont rangées dans le namespace `openshift-pipelines` : `oc get tasks -n openshift-pipelines` les liste.
+
+### Paramètres, workspaces et résultats
+
+- **Paramètres** : `$(params.git-url)` et `$(params.git-revision)` ont une valeur par défaut dans le pipeline ; un PipelineRun peut les changer.
+- **Workspace** : le pipeline déclare un dossier `source`. Le PipelineRun y branche la PVC `pipeline-source`. Chaque tâche le voit dans `/workspace/<nom>`.
+- **Résultats** : une tâche écrit une petite valeur, que Tekton garde dans le TaskRun. `$(tasks.fetch-source.results.COMMIT)` la reprend dans une autre tâche.
+
+Ces `$(...)` sont remplacés par Tekton avant que le pod démarre : le shell ne les voit jamais.
+
+### Pièges rencontrés
+
+| Symptôme | Cause | Correction |
+| --- | --- | --- |
+| `./mvnw: not found` | run lancé depuis la console avec **Empty Directory** | brancher la PVC `pipeline-source` |
+| `short-name resolution enforced` | buildah ne devine pas le registre d'un nom court comme `eclipse-temurin:25-jre` | nom complet dans le Dockerfile : `docker.io/library/eclipse-temurin:25-jre` |
+| buildah prend un vieux Dockerfile | `DOCKERFILE` est relatif à la racine du workspace, pas à `CONTEXT` | `DOCKERFILE: ./repo/Dockerfile` |
+| Maven ne peut pas écrire dans `~/.m2` | le pod tourne avec un UID aléatoire, sans `HOME` inscriptible | `MAVEN_USER_HOME` et `MAVEN_REPO_LOCAL` pointent sur la PVC |
+
+### Une limite : deux vérités
+
+Le pipeline change l'image du Deployment sur le cluster, pas dans [`openshift/deployment.yaml`](../openshift/deployment.yaml), qui dit toujours `demo-api:latest`. Refaire `oc apply -f openshift/deployment.yaml` remettrait donc l'ancienne image. Le Service et la Route ne posent pas ce problème.
+
+Argo CD règlera ce point : le pipeline écrira le digest dans Git, et Argo CD appliquera Git au cluster.
+
 ## Comprendre le stockage : PVC, StorageClass et PV
 
 Les tâches du pipeline tournent chacune dans leur propre pod. Pour se passer le code cloné et le jar, elles partagent un disque : la PVC `pipeline-source`, décrite dans [`tekton/workspace-pvc.yaml`](../tekton/workspace-pvc.yaml).
@@ -336,6 +407,18 @@ Le pod ne connaît que la PVC, jamais le PV. La même PVC fonctionnerait sur un 
 | `oc rollout status deployment/demo-api` | attend la fin d'un déploiement ; code de retour non nul en cas d'échec |
 | `oc rollout history deployment/demo-api` | les versions gardées, une par ReplicaSet |
 | `oc rollout undo deployment/demo-api` | revient à la version précédente |
+
+### Pipeline
+
+| Commande | Ce qu'elle montre ou fait |
+| --- | --- |
+| `oc get pipelineruns -w` | les runs et leur état, en direct |
+| `oc get taskruns -l tekton.dev/pipelineRun=<run>` | les tâches d'un run, et celle qui a échoué |
+| `oc logs <run>-<tâche>-pod --all-containers` | les logs d'une tâche, par exemple `demo-api-za3mh1-test-pod` |
+| `oc get taskrun <run>-build-image -o jsonpath='{.status.results}'` | les résultats d'une tâche : `IMAGE_URL`, `IMAGE_DIGEST` |
+| `oc get pipelinerun <run> -o jsonpath='{.spec.workspaces}'` | ce qui a été branché sur le workspace : PVC ou `emptyDir` |
+| `oc get istag` | les images construites, une par commit |
+| `oc get tasks -n openshift-pipelines` | les Tasks fournies par l'opérateur |
 
 ### Stockage
 

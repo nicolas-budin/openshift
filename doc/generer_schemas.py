@@ -331,8 +331,51 @@ def storage():
          "Tu crées la PVC (1) ; un pod la monte (2) ; la StorageClass par défaut (3) fabrique un PV (4), lié à la PVC (5) ; le PV est un dossier sur la VM CRC (6).", g)
 
 
+# --- Pipeline Tekton ---------------------------------------------------------
+
+def pipeline():
+    W, GAP, X0, Y = 132, 16, 20, 84
+    tasks = [("fetch-source", "git-clone", ["clone GitHub", "dans repo/"], "écrit repo/"),
+             ("list-files", "taskSpec", ["affiche le SHA,", "pwd et ls"], "lit repo/"),
+             ("test", "taskSpec", ["scripts/verify.sh :", "tests + app.jar"], "écrit jar, .m2/"),
+             ("build-image", "buildah", ["Dockerfile + jar,", "pousse l'image"], "lit repo/"),
+             ("deploy", "openshift-client", ["oc set image,", "rollout status"], None)]
+    xs = [X0 + k * (W + GAP) for k in range(5)]
+    g = [t(20, 26, "Ce qui se passe quand tu lances :", 14, 700),
+         cmdt(268, 26, "oc create -f tekton/pipelinerun.yaml", 13)]
+    # résultats passés d'une tâche à l'autre
+    c1, c4a, c4b, c5 = xs[0] + W / 2, xs[3] + 40, xs[3] + 96, xs[4] + W / 2
+    g += [f'<polyline points="{c1},{Y - 2} {c1},62 {c4a},62 {c4a},{Y - 4}" fill="none" stroke="{C["acc"]}" stroke-width="2" marker-end="url(#at)"/>',
+          cmdt(250, 56, "COMMIT : le tag de l'image", 11),
+          f'<polyline points="{c4b},{Y - 2} {c4b},62 {c5},62 {c5},{Y - 4}" fill="none" stroke="{C["acc"]}" stroke-width="2" marker-end="url(#at)"/>',
+          cmdt(c4b + 8, 56, "IMAGE_DIGEST", 11)]
+    for k, (name, kind, lines, ws) in enumerate(tasks):
+        x = xs[k]
+        g += [box(x, Y, W, 120), badge(x + 18, Y + 20, k + 1), t(x + 34, Y + 25, name, 13, 700),
+              cmdt(x + 12, Y + 50, kind, 11)]
+        g += [t(x + 12, Y + 74 + j * 18, s, 12, 400, C["mute"]) for j, s in enumerate(lines)]
+        if k < 4:
+            g.append(arrow(x + W + 1, Y + 60, xs[k + 1] - 2, Y + 60))
+        if ws:
+            g += [f'<line x1="{x + W / 2}" y1="{Y + 122}" x2="{x + W / 2}" y2="258" stroke="{C["line"]}" stroke-width="1.5" stroke-dasharray="4 4"/>',
+                  t(x + W / 2 + 6, 236, ws, 11, 400, C["mute"])]
+        else:
+            g.append(t(x + W / 2, 236, "pas de workspace", 11, 400, C["mute"], "middle"))
+    g += [box(20, 260, 724, 84, fill=C["zone"], stroke=C["zone"], rx=12),
+          t(36, 284, "PVC pipeline-source : le workspace source, partagé par les tâches", 13, 700),
+          box(36, 296, 430, 36), t(50, 319, "repo/ : code cloné + target/app.jar, vidé au début du run", 12, 400),
+          box(478, 296, 250, 36), t(492, 319, ".m2/ : cache Maven, gardé entre runs", 12, 400)]
+    notes = ["Les tâches s'enchaînent dans l'ordre : si l'une échoue, les suivantes ne sont pas lancées.",
+             "Chaque tâche tourne dans son propre pod ; elles se passent les fichiers par la PVC (tirets)",
+             "et de petites valeurs par leurs résultats (bleu)."]
+    g += [t(20, 372 + k * 20, s, 13, 400, C["mute"]) for k, s in enumerate(notes)]
+    save("09-pipeline.svg", 760, 424,
+         "Le pipeline enchaîne fetch-source, list-files, test, build-image et deploy ; les tâches partagent la PVC pipeline-source et se passent COMMIT et IMAGE_DIGEST.", g)
+
+
 builds_overview()
 build_states()
 is_history()
 storage()
+pipeline()
 print("\n".join(sorted(p.name for p in OUT.glob("*.svg"))))
