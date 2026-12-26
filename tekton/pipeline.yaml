@@ -23,6 +23,7 @@ spec:
       params:
         - { name: URL, value: $(params.git-url) }
         - { name: REVISION, value: $(params.git-revision) }
+        - { name: SUBDIRECTORY, value: repo }  # clone dans repo/, laisse .m2/ intact
       workspaces:
         - { name: output, workspace: source }   # git-clone écrit dans "output"
 
@@ -36,7 +37,28 @@ spec:
         steps:
           - name: ls
             image: registry.access.redhat.com/ubi9/ubi-minimal
-            workingDir: $(workspaces.source.path)
+            workingDir: $(workspaces.source.path)/repo
             script: |
               echo "Commit : $(tasks.fetch-source.results.COMMIT)"
+              pwd
               ls -la
+
+    - name: test
+      runAfter: [list-files]
+      workspaces:
+        - { name: source, workspace: source }
+      taskSpec:
+        workspaces:
+          - name: source
+        steps:
+          - name: mvn-verify
+            image: docker.io/library/eclipse-temurin:25-jdk
+            workingDir: $(workspaces.source.path)/repo
+            env:                         # HOME n'est pas inscriptible : tout va sur la PVC
+              - name: MAVEN_USER_HOME    # où mvnw installe Maven
+                value: $(workspaces.source.path)/.m2
+              - name: MAVEN_REPO_LOCAL   # cache des dépendances, lu par scripts/verify.sh
+                value: $(workspaces.source.path)/.m2/repository
+            script: |
+              pwd
+              ./scripts/verify.sh
