@@ -62,3 +62,20 @@ spec:
             script: |
               pwd
               ./scripts/verify.sh
+
+    - name: build-image
+      runAfter: [test]           # l'image n'est construite que si les tests passent
+      taskRef:                   # Task toute faite, comme git-clone
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: buildah }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        # registre interne / projet / image : tag = SHA du commit cloné
+        - name: IMAGE
+          value: image-registry.openshift-image-registry.svc:5000/demo-api/demo-api:$(tasks.fetch-source.results.COMMIT)
+        - { name: CONTEXT, value: repo }                 # dossier envoyé au build : target/app.jar
+        - { name: DOCKERFILE, value: ./repo/Dockerfile } # chemin depuis la racine du workspace
+      workspaces:
+        - { name: source, workspace: source }
