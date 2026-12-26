@@ -10,8 +10,8 @@ public class HelloController {
 	record Message(String message) {}
 
 	@GetMapping("/api/hello")
-	Message hello(@RequestParam(defaultValue = "le monde") String name) {
-		return new Message("Bonjour, " + name + " !");
+	Message hello(@RequestParam(defaultValue = "world") String name) {
+		return new Message("Hello, " + name + " !");
 	}
 
 }
