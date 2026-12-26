@@ -14,6 +14,7 @@ Petite API REST Spring Boot, déployée sur OpenShift Local (CRC). Elle sert à 
 - [Comprendre BuildConfig, Build et ImageStream](#comprendre-buildconfig-build-et-imagestream)
 - [Comprendre les Deployments et les ReplicaSets](#comprendre-les-deployments-et-les-replicasets)
 - [Les sondes](#les-sondes)
+- [Comprendre le stockage : PVC, StorageClass et PV](#comprendre-le-stockage--pvc-storageclass-et-pv)
 - [Commandes utiles](#commandes-utiles)
 
 ## Lancer en local
@@ -282,6 +283,33 @@ Il faut 3 échecs de suite pour qu'une sonde soit considérée en échec (`failu
 
 Avec une readiness, `oc rollout status` ne rend la main que lorsque l'app répond vraiment.
 
+## Comprendre le stockage : PVC, StorageClass et PV
+
+Les tâches du pipeline tournent chacune dans leur propre pod. Pour se passer le code cloné et le jar, elles partagent un disque : la PVC `pipeline-source`, décrite dans [`tekton/workspace-pvc.yaml`](../tekton/workspace-pvc.yaml).
+
+![Tu crées la PVC ; un pod la monte ; la StorageClass par défaut fabrique un PV, lié à la PVC ; le PV est un dossier sur la VM CRC](images/08-stockage-pvc-pv.svg)
+
+### Les trois objets
+
+| Objet | Rôle | Qui s'en occupe | Portée |
+| --- | --- | --- | --- |
+| PVC (*PersistentVolumeClaim*) | la demande : une taille, un mode d'accès | toi | un namespace |
+| StorageClass | le fournisseur : sait fabriquer des disques, et fixe les règles | l'administrateur | tout le cluster |
+| PV (*PersistentVolume*) | le disque réservé pour une PVC | automatique | tout le cluster |
+
+Le pod ne connaît que la PVC, jamais le PV. La même PVC fonctionnerait sur un autre cluster, avec un autre stockage : seule la StorageClass changerait.
+
+### La StorageClass de CRC
+
+| Réglage | Valeur | Conséquence |
+| --- | --- | --- |
+| `(default)` | oui | utilisée quand la PVC ne nomme pas de StorageClass, comme la nôtre |
+| `PROVISIONER` | `kubevirt.io.hostpath-provisioner` | le disque est un dossier sur la VM CRC ; la taille affichée est l'espace libre de la VM (99Gi), pas la demande |
+| `VOLUMEBINDINGMODE` | `WaitForFirstConsumer` | la PVC reste en `Pending` jusqu'au premier pod qui l'utilise |
+| `RECLAIMPOLICY` | `Retain` | supprimer la PVC garde le PV, en `Released`, avec ses données |
+
+À cause de `Retain`, le pipeline réutilise une seule PVC fixe. Une nouvelle PVC à chaque run laisserait un disque orphelin derrière chaque run.
+
 ## Commandes utiles
 
 ### Builds et images
@@ -308,5 +336,14 @@ Avec une readiness, `oc rollout status` ne rend la main que lorsque l'app répon
 | `oc rollout status deployment/demo-api` | attend la fin d'un déploiement ; code de retour non nul en cas d'échec |
 | `oc rollout history deployment/demo-api` | les versions gardées, une par ReplicaSet |
 | `oc rollout undo deployment/demo-api` | revient à la version précédente |
+
+### Stockage
+
+| Commande | Ce qu'elle montre ou fait |
+| --- | --- |
+| `oc get pvc` | les demandes du namespace, leur état (`Pending`, `Bound`) et leur PV |
+| `oc get pv` | tous les disques du cluster, et la PVC à laquelle chacun est lié |
+| `oc get storageclass` | les fournisseurs de disques ; `(default)` marque celui par défaut |
+| `oc describe pvc pipeline-source` | le détail d'une PVC, et ses Events (attente d'un pod, erreur de création) |
 
 Les schémas de ce README sont générés par [`generer_schemas.py`](generer_schemas.py), depuis la racine du projet : `python3 doc/generer_schemas.py doc/images`.

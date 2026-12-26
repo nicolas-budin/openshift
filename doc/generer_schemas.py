@@ -291,7 +291,48 @@ def is_history():
          "oc new-build crée l'ImageStream vide ; chaque oc start-build déplace le tag latest vers un nouveau digest ; le pod garde l'ancien jusqu'à oc rollout restart.", g)
 
 
+# --- Stockage : PVC, StorageClass, PV ---------------------------------------
+
+def storage():
+    g = [t(20, 26, "Le stockage du pipeline : PVC, StorageClass et PV", 15, 700),
+         box(20, 40, 320, 520, fill=C["zone"], stroke=C["zone"], rx=12),
+         box(360, 40, 380, 520, fill=C["zone"], stroke=C["zone"], rx=12),
+         t(36, 64, "namespace demo-api : ce que tu écris", 13, 700, C["acc"]),
+         t(376, 64, "tout le cluster : admin et automatique", 13, 700, C["acc"]),
+         card(40, 80, 280, 110, "Pod de tâche (Tekton)", ["monte le workspace source,", "sans connaître le disque"], cmd="oc get pods"),
+         card(40, 260, 280, 130, "PVC pipeline-source", ["la demande : 1Gi, ReadWriteOnce", "état : Pending, puis Bound"], stroke=C["acc"], cmd="oc get pvc"),
+         card(380, 80, 340, 130, "StorageClass", ["crc-csi-hostpath-provisioner (default)", "Retain · WaitForFirstConsumer"], cmd="oc get storageclass"),
+         card(380, 260, 340, 130, "PV pvc-acc4264f…", ["le disque réservé, créé pour ta PVC", "lié à demo-api/pipeline-source"], cmd="oc get pv"),
+         card(380, 450, 340, 90, "Dossier sur le disque de la VM CRC", ["là où sont vraiment les fichiers"]),
+         box(40, 450, 280, 90, fill="none", stroke=C["line"], dash="6 5"),
+         t(54, 476, "Si tu supprimes la PVC", 14, 700),
+         t(54, 500, "Retain : le PV reste, en Released,", 13, 400, C["mute"]),
+         t(54, 520, "avec ses données.", 13, 400, C["mute"])]
+    g += [badge(40, 260, 1),
+          arrow(180, 192, 180, 258), badge(162, 225, 2), label(194, 230, "monte", "start"),
+          f'<polyline points="322,280 350,280 350,145 378,145" fill="none" stroke="{C["ink"]}" stroke-width="1.5" marker-end="url(#ah)"/>',
+          badge(350, 212, 3),
+          arrow(550, 212, 550, 258), badge(532, 235, 4), label(564, 240, "crée le PV", "start"),
+          arrow(378, 345, 322, 345, C["acc"], "at", 2), badge(350, 323, 5), label(350, 368, "Bound", fill=C["acc"]),
+          arrow(550, 392, 550, 448), badge(532, 420, 6), label(564, 425, "c'est", "start")]
+    g += [t(20, 590, "1.", 13, 400), cmdt(36, 590, "oc apply -f tekton/workspace-pvc.yaml", 12),
+          t(306, 590, ": la PVC existe, en Pending.", 13, 400)]
+    steps = [None,
+             "2. Un premier pod l'utilise (WaitForFirstConsumer : pas de disque avant).",
+             "3. La PVC ne nomme aucune StorageClass : celle par défaut est utilisée.",
+             "4. La StorageClass fabrique un PV pour cette demande (sur CRC, il annonce 99Gi).",
+             "5. Kubernetes lie le PV à la PVC : Bound. Le pod démarre.",
+             "6. Le PV est l'objet qui représente le disque : les fichiers sont dans un dossier de la VM."]
+    for k, s in enumerate(steps):
+        if s is None:
+            continue
+        g.append(t(20, 590 + k * 21, s, 13, 400, C["ink"] if k == 0 else C["mute"]))
+    save("08-stockage-pvc-pv.svg", 760, 716,
+         "Tu crées la PVC (1) ; un pod la monte (2) ; la StorageClass par défaut (3) fabrique un PV (4), lié à la PVC (5) ; le PV est un dossier sur la VM CRC (6).", g)
+
+
 builds_overview()
 build_states()
 is_history()
+storage()
 print("\n".join(sorted(p.name for p in OUT.glob("*.svg"))))
