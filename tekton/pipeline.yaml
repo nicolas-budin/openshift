@@ -79,3 +79,20 @@ spec:
         - { name: DOCKERFILE, value: ./repo/Dockerfile } # chemin depuis la racine du workspace
       workspaces:
         - { name: source, workspace: source }
+
+    - name: deploy
+      runAfter: [build-image]
+      taskRef:                   # Task toute faite : lance des commandes oc
+        resolver: cluster
+        params:
+          - { name: kind, value: task }
+          - { name: name, value: openshift-client }
+          - { name: namespace, value: openshift-pipelines }
+      params:
+        - name: SCRIPT
+          value: |
+            # Le Deployment utilise l'image exacte construite par ce run (par digest)
+            oc set image deployment/demo-api \
+              demo-api=image-registry.openshift-image-registry.svc:5000/demo-api/demo-api@$(tasks.build-image.results.IMAGE_DIGEST)
+            # Attendre que le nouveau pod soit prêt : sinon la tâche échoue
+            oc rollout status deployment/demo-api --timeout=3m
