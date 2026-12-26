@@ -19,14 +19,14 @@ class HelloControllerTest {
 	void salueLeMondeParDefaut() throws Exception {
 		mockMvc.perform(get("/api/hello"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.message").value("Bonjour, le monde !"));
+				.andExpect(jsonPath("$.message").value("Hello, world !"));
 	}
 
 	@Test
 	void salueLeNomDonne() throws Exception {
 		mockMvc.perform(get("/api/hello").param("name", "Nicolas"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.message").value("Bonjour, Nicolas !"));
+				.andExpect(jsonPath("$.message").value("Hello, Nicolas !"));
 	}
 
 }
